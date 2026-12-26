@@ -1,0 +1,27 @@
+#!/bin/sh
+# Only for the standard Linux mail invocation. Never replace a custom runner.
+if [ "$#" -lt 3 ] || [ "$1" != "-s" ]; then
+    exit 64
+fi
+
+# Deliver the original mail first, forwarding its arguments and stdin unchanged.
+mail_status=0
+/usr/bin/mail "$@" >/dev/null 2>&1 || mail_status=$?
+
+if [ -f /etc/wxpsmart/enabled ]; then
+    case "${SMARTD_FAILTYPE-}" in
+        Health|FailedHealthCheck|EmailTest|SelfTest|ErrorCount|CurrentPendingSector|OfflineUncorrectableSector|Temperature)
+            event=$SMARTD_FAILTYPE ;;
+        *) event=Other ;;
+    esac
+    # Do not pass the smartd environment, message, addresses or stdin to Python.
+    rc=0
+    /usr/bin/env -i PATH=/usr/bin:/bin /usr/sbin/runuser -u wxpsmart -- \
+        /usr/bin/timeout -k 2s 10s /usr/bin/python3 -I -S -B \
+        /usr/local/libexec/wxpsmart/notify.py --send "$event" \
+        </dev/null >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf 'WxPusher hook failed (status %d)\n' "$rc" >&2
+    fi
+fi
+exit "$mail_status"
